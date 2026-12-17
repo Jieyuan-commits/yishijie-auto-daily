@@ -30,7 +30,7 @@
 ## 安装与运行
 
 ```powershell
-git clone https://github.com/<your-account>/yishijie-auto-daily.git
+git clone https://github.com/Jieyuan-commits/yishijie-auto-daily.git
 cd yishijie-auto-daily
 python -m pip install -r requirements.txt
 
