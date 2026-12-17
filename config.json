@@ -1,0 +1,27 @@
+{
+  "adb_path": "",
+  "serial": "127.0.0.1:16384",
+  "characters": [
+    "战士",
+    "法师",
+    "盗贼",
+    "猎人",
+    "圣骑士",
+    "术士",
+    "德鲁伊",
+    "萨满祭司",
+    "牧师",
+    "死亡骑士",
+    "武僧",
+    "魔猎手"
+  ],
+  "start_character": "战士",
+  "auto_recycle_tiers": ["普通", "精良", "史诗", "传说"],
+  "manage_bag": true,
+  "bag_check_every_n_dungeons": 5,
+  "auto_sell_keep": ["远古传说", "传说戒指项链"],
+  "claim_bounties": true,
+  "max_runs_per_character": 0,
+  "dungeon_timeout_sec": 120,
+  "stop_on_error": true
+}
