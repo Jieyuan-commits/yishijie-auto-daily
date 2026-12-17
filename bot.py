@@ -18,7 +18,15 @@ from datetime import datetime
 from pathlib import Path
 
 from yjbot.adb import AdbClient, AdbError, PACKAGE
-from yjbot.game import CHARACTERS, DUNGEONS, BotError, GameController
+from yjbot.game import (
+    CHARACTERS,
+    DUNGEONS,
+    DUNGEON_PRESETS,
+    DUNGEON_PRESET_TITLES,
+    BotError,
+    GameController,
+    normalize_dungeon_preset,
+)
 from yjbot.vision import Vision
 
 
@@ -57,6 +65,7 @@ def load_config(path: Path) -> dict:
     cfg.setdefault("serial", "127.0.0.1:16384")
     cfg.setdefault("characters", list(CHARACTERS))
     cfg.setdefault("start_character", "战士")
+    cfg.setdefault("dungeon_preset", "all")
     cfg.setdefault("auto_recycle_tiers", ["普通", "精良", "史诗", "传说"])
     cfg.setdefault("manage_bag", True)
     cfg.setdefault("bag_check_every_n_dungeons", 5)
@@ -65,6 +74,7 @@ def load_config(path: Path) -> dict:
     cfg.setdefault("max_runs_per_character", 0)
     cfg.setdefault("dungeon_timeout_sec", 120)
     cfg.setdefault("stop_on_error", True)
+    cfg["dungeon_preset"] = normalize_dungeon_preset(cfg["dungeon_preset"])
     return cfg
 
 
@@ -124,14 +134,18 @@ def cmd_preflight(args: argparse.Namespace, cfg: dict) -> int:
 
 
 def describe_plan(cfg: dict, chars: list[str], max_runs: int) -> str:
+    preset = normalize_dungeon_preset(cfg.get("dungeon_preset", "all"))
+    dungeon_names = DUNGEON_PRESETS[preset]
     lines = [
         "=" * 64,
         "异世界勇者 · MuMu 自动日常",
         f"角色（{len(chars)}）：{'、'.join(chars)}",
-        f"区域：亡灵之地；每日副本：{'、'.join(d.name for d in DUNGEONS)}",
+        f"副本选择：{DUNGEON_PRESET_TITLES[preset]}",
+        f"本次目标副本（{len(dungeon_names)} 个，按顺序）：{'、'.join(dungeon_names)}",
+        "区域：亡灵之地；仅进入同时带有每日免费角标的目标副本。",
         "副本策略：只点带绿色免费角标的节点，只按弹出框左侧“免费(1/1)”，"
         "每个副本本次最多一次；绝不点击右侧“前往”。",
-        f"实际每角色最多运行：{max_runs if max_runs else '全部带免费角标的副本'}",
+        f"实际每角色最多运行：{max_runs if max_runs else '范围内全部带免费角标的副本'}",
         f"悬赏：自动接取可接任务，通关后领取奖励（开关：{cfg.get('claim_bounties')}）。",
         f"自动回收：启用游戏内置设置，回收稀有度 {'/'.join(cfg.get('auto_recycle_tiers', []))}；"
         "获得对应品质时自动出售。",
@@ -210,6 +224,36 @@ def prompt_start_character(chars: list[str], default: str) -> str | None:
         print(f"输入无效，请输入 1-{len(chars)} 的序号或列表中的角色名。")
 
 
+def prompt_dungeon_preset(default: str) -> str | None:
+    """Console selector for the all/last4 dungeon scope."""
+    default = normalize_dungeon_preset(default)
+    options = [
+        ("all", "全部副本（所有带每日免费角标的日常副本）"),
+        (
+            "last4",
+            "后4图副本（" + "、".join(DUNGEON_PRESETS["last4"]) + "）",
+        ),
+    ]
+    print("\n请选择要刷的副本范围：")
+    for index, (key, label) in enumerate(options, 1):
+        mark = "  ← 默认" if key == default else ""
+        print(f"  {index}. {label}{mark}")
+    while True:
+        try:
+            answer = input(f"输入序号（直接回车 = {DUNGEON_PRESET_TITLES[default]}）：").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\n未选择副本范围，已取消。")
+            return None
+        if not answer:
+            return default
+        if answer in {"1", "2"}:
+            return options[int(answer) - 1][0]
+        try:
+            return normalize_dungeon_preset(answer)
+        except ValueError:
+            print("输入无效，请输入 1（全部副本）或 2（后4图副本）。")
+
+
 def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
     if args.max_runs is not None:
         if args.max_runs < 0:
@@ -230,6 +274,13 @@ def cmd_run(args: argparse.Namespace, cfg: dict) -> int:
             return 2
         start = picked
     chars = rotate_from_character(base, start)
+    if args.dungeon_preset:
+        cfg["dungeon_preset"] = normalize_dungeon_preset(args.dungeon_preset)
+    if args.pick_dungeons:
+        picked_preset = prompt_dungeon_preset(cfg.get("dungeon_preset", "all"))
+        if picked_preset is None:
+            return 2
+        cfg["dungeon_preset"] = picked_preset
     if start and start != (base[0] if base else ""):
         print(f"起始角色：{start}；本次处理顺序：{' → '.join(chars)}")
     elif args.pick_start:
@@ -327,6 +378,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--pick-start",
         action="store_true",
         help="启动时显示角色菜单，交互选择从哪个角色开始（桌面快捷方式使用）",
+    )
+    run.add_argument(
+        "--dungeon-preset",
+        default=None,
+        help="本次副本范围：all（全部副本）或 last4（后4图：聚魂之地、深渊圣所、起源之地、暗影核心）",
+    )
+    run.add_argument(
+        "--pick-dungeons",
+        action="store_true",
+        help="启动时显示副本范围菜单，交互选择全部副本或后4图副本（桌面快捷方式使用）",
     )
     run.add_argument("--yes", action="store_true", help="跳过交互确认")
     run.add_argument("--verbose", action="store_true")

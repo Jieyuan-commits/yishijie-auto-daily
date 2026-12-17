@@ -16,6 +16,7 @@
     "魔猎手"
   ],
   "start_character": "战士",
+  "dungeon_preset": "all",
   "auto_recycle_tiers": ["普通", "精良", "史诗", "传说"],
   "manage_bag": true,
   "bag_check_every_n_dungeons": 5,

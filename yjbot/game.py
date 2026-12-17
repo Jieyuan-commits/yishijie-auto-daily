@@ -87,11 +87,52 @@ DUNGEONS: list[Dungeon] = [
 ]
 DUNGEON_BY_NAME = {d.name: d for d in DUNGEONS}
 
+# Selectable dungeon scopes shown by the launcher menu.
+DUNGEON_PRESETS: dict[str, tuple[str, ...]] = {
+    "all": tuple(d.name for d in DUNGEONS),
+    "last4": ("聚魂之地", "深渊圣所", "起源之地", "暗影核心"),
+}
+DUNGEON_PRESET_TITLES: dict[str, str] = {
+    "all": "全部副本",
+    "last4": "后4图副本",
+}
+
+
+def normalize_dungeon_preset(value: Any) -> str:
+    """Normalize the all/last4 menu value or one of its Chinese aliases."""
+    if value is None or not str(value).strip():
+        return "all"
+    key = str(value).strip().lower().replace(" ", "")
+    aliases = {
+        "all": "all",
+        "全部": "all",
+        "全部副本": "all",
+        "所有": "all",
+        "所有副本": "all",
+        "全图": "all",
+        "last4": "last4",
+        "back4": "last4",
+        "后4": "last4",
+        "后4图": "last4",
+        "后4图副本": "last4",
+        "后四": "last4",
+        "后四图": "last4",
+        "后四图副本": "last4",
+        "最后4图": "last4",
+        "最后四图": "last4",
+    }
+    if key not in aliases:
+        raise ValueError(
+            f"未知副本范围 {value!r}，可选：all（全部副本）或 last4（后4图副本）"
+        )
+    return aliases[key]
+
 
 @dataclass
 class CharacterReport:
     character: str
     started: str
+    dungeon_preset: str = "all"
     finished: str = ""
     bag_before: int | None = None
     bag_after: int | None = None
@@ -790,6 +831,14 @@ class GameController:
             character=name, started=datetime.now().isoformat(timespec="seconds")
         )
         self.log.info("========== 开始处理角色：%s ==========", name)
+        preset = normalize_dungeon_preset(self.config.get("dungeon_preset", "all"))
+        allowed_dungeon_names = DUNGEON_PRESETS[preset]
+        report.dungeon_preset = preset
+        self.log.info(
+            "副本范围：%s（%s）",
+            DUNGEON_PRESET_TITLES[preset],
+            "、".join(allowed_dungeon_names),
+        )
         self.ensure_overworld()
         self.ensure_auto_recycle()
         manage_bag = bool(self.config.get("manage_bag", True))
@@ -812,11 +861,14 @@ class GameController:
                 report.error = f"bounty_accept: {exc}"
                 self.ensure_overworld()
         frame = self.open_map()
-        free = self.free_dungeons_on_map(frame)
+        all_free = self.free_dungeons_on_map(frame)
+        all_free_by_name = {d.name: d for d in all_free}
+        free = [all_free_by_name[n] for n in allowed_dungeon_names if n in all_free_by_name]
         report.free_at_start = [d.name for d in free]
         self.log.info(
-            "%s 当前有 %d 个带免费角标的副本：%s",
+            "%s 在「%s」范围内当前有 %d 个带免费角标的副本：%s",
             name,
+            DUNGEON_PRESET_TITLES[preset],
             len(free),
             "、".join(d.name for d in free) or "无",
         )
@@ -844,10 +896,13 @@ class GameController:
                     if self.maybe_claim_bounty():
                         report.bounty_claimed = True
                 frame = self.open_map()
-                remaining = {d.name for d in self.free_dungeons_on_map(frame)}
-                tried["badge_cleared"] = dungeon.name not in remaining
-                tried["remaining_badges"] = sorted(remaining)
-                report.remaining_badges = sorted(remaining)
+                remaining_all = {d.name for d in self.free_dungeons_on_map(frame)}
+                remaining_scoped = sorted(
+                    n for n in allowed_dungeon_names if n in remaining_all
+                )
+                tried["badge_cleared"] = dungeon.name not in remaining_all
+                tried["remaining_badges"] = remaining_scoped
+                report.remaining_badges = remaining_scoped
                 if tried["entered"] and not tried["badge_cleared"]:
                     self.log.warning(
                         "%s 已返回主界面但免费角标仍在；本次不会重复进入", dungeon.name
